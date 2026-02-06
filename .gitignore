@@ -1,0 +1,60 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# PyTorch models and checkpoints
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Data files
+*.pkl
+*.pickle
+*.csv
+*.h5
+*.hdf5
+
+# Embeddings
+embeddings/
+
+# Logs
+*.log
+lightning_logs/
+logs/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+venv/
+env/
+ENV/
+.env
+
+# Large data directories
+data/*.pickle
+data/*.pkl
+data/*.csv
+
+# Keep structure files
+!data/.gitkeep
+!checkpoints/.gitkeep
+!embeddings/.gitkeep
