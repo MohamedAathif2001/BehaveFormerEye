@@ -344,6 +344,10 @@ def train(epochs=None, init_epoch=0, continue_training=False, model_path=None):
         avg_loss = np.mean(epoch_losses)
         print(f"\nEpoch {epoch+1} - Average Loss: {avg_loss:.4f}")
         
+        # Save latest checkpoint (overwritten each epoch)
+        latest_checkpoint_path = os.path.join(checkpoint_dir, 'checkpoint_latest.pt')
+        torch.save(model.state_dict(), latest_checkpoint_path)
+        
         # Validation
         if (epoch + 1) % val_interval == 0:
             print("Running validation...")
@@ -352,11 +356,16 @@ def train(epochs=None, init_epoch=0, continue_training=False, model_path=None):
             
             if eer < best_eer:
                 best_eer = eer
+                # Remove previous best model
+                for f in os.listdir(checkpoint_dir):
+                    if f.startswith('best_model_epoch_'):
+                        os.remove(os.path.join(checkpoint_dir, f))
+                # Save new best model
                 model_save_path = os.path.join(checkpoint_dir, f'best_model_epoch_{epoch+1}_eer_{eer:.4f}.pt')
                 torch.save(model.state_dict(), model_save_path)
                 print(f"✓ Saved best model: {model_save_path}")
         
-        # Save checkpoint
+        # Save checkpoint at specified intervals only
         if (epoch + 1) % checkpoint_interval == 0:
             checkpoint_path = os.path.join(checkpoint_dir, f'checkpoint_epoch_{epoch+1}.pt')
             torch.save(model.state_dict(), checkpoint_path)

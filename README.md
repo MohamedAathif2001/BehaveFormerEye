@@ -57,14 +57,19 @@ python run.py --mode train
 # Train for custom number of epochs
 python run.py --mode train --epochs 300
 
-# Continue training from checkpoint
+# Continue from latest checkpoint
+python run.py --mode continue --epochs 400 --initepoch 200 \
+    --model checkpoints/best_models/checkpoint_latest.pt
+
+# Or continue from specific interval checkpoint
 python run.py --mode continue --epochs 400 --initepoch 200 \
     --model checkpoints/best_models/checkpoint_epoch_200.pt
 ```
 
 **Training Output:**
-- Best models saved in `checkpoints/best_models/` when validation EER improves
-- Checkpoints saved every 50 epochs
+- `checkpoint_latest.pt` - Latest model (saved every epoch, overwritten)
+- `best_model_epoch_X_eer_Y.pt` - Best model based on validation EER (previous best deleted when improved)
+- `checkpoint_epoch_X.pt` - Interval checkpoints (saved every 50 epochs)
 - Validation performed every 10 epochs
 
 ### 4. Testing
@@ -138,6 +143,9 @@ GazeFormer/
 │   └── metrics_summary.json
 └── checkpoints/
     └── best_models/           # Saved models
+        ├── checkpoint_latest.pt           # Latest (every epoch)
+        ├── best_model_epoch_X_eer_Y.pt   # Best model (one only)
+        └── checkpoint_epoch_X.pt         # Interval (every 50)
 ```
 
 ## Configuration

@@ -58,3 +58,6 @@ data/*.csv
 !data/.gitkeep
 !checkpoints/.gitkeep
 !embeddings/.gitkeep
+
+#analysis
+analysis/

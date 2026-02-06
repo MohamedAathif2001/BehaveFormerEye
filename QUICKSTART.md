@@ -23,7 +23,11 @@ python run.py --mode train
 # Custom epochs
 python run.py --mode train --epochs 300
 
-# Continue training
+# Continue from latest checkpoint
+python run.py --mode continue --epochs 400 --initepoch 200 \
+    --model checkpoints/best_models/checkpoint_latest.pt
+
+# Continue from interval checkpoint
 python run.py --mode continue --epochs 400 --initepoch 200 \
     --model checkpoints/best_models/checkpoint_epoch_200.pt
 ```
@@ -119,6 +123,9 @@ GazeFormer/
 │   ├── test_embeddings.csv
 │   └── metrics_summary.json
 └── checkpoints/best_models/
+    ├── checkpoint_latest.pt           # Latest model
+    ├── best_model_epoch_X_eer_Y.pt   # Best model
+    └── checkpoint_epoch_X.pt         # Interval checkpoints
 ```
 
 ## Requirements

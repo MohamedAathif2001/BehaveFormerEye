@@ -159,16 +159,13 @@ def calculate_metrics_from_csv(df, set_name="Test"):
             genuine_scores.append(distance)
             test_emb_flat[user_id].append(test_emb)
         
-        # Impostor scores (different users)
+        # Impostor scores (different users) - use ALL verification sequences
         for impostor_id in user_templates:
             if impostor_id != user_id:
                 impostor_template = user_templates[impostor_id]
                 
-                # Sample a few embeddings to avoid explosion
-                sample_size = min(3, len(user_verify))
-                sampled_rows = user_verify.sample(n=sample_size, random_state=42)
-                
-                for _, row in sampled_rows.iterrows():
+                # Use all verification embeddings for comprehensive evaluation
+                for _, row in user_verify.iterrows():
                     test_emb = row[embed_cols].values
                     distance = np.linalg.norm(test_emb - impostor_template)
                     impostor_scores.append(distance)

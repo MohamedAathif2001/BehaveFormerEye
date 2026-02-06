@@ -40,8 +40,9 @@ GazeFormer/
 │
 └── checkpoints/
     └── best_models/           # Saved models
-        ├── best_model_epoch_X_eer_Y.pt
-        └── checkpoint_epoch_X.pt
+        ├── checkpoint_latest.pt           # Latest (every epoch)
+        ├── best_model_epoch_X_eer_Y.pt   # Best model (one only)
+        └── checkpoint_epoch_X.pt         # Interval (every 50)
 ```
 
 ## Key Features
@@ -188,7 +189,11 @@ python data/preprocess.py /path/to/input.pickle
 # Train
 python training/train.py --epochs 200
 
-# Continue training
+# Continue from latest
+python training/train.py --epochs 300 --initepoch 200 --continue \
+    --model checkpoints/best_models/checkpoint_latest.pt
+
+# Continue from interval checkpoint
 python training/train.py --epochs 300 --initepoch 200 --continue \
     --model checkpoints/best_models/checkpoint_epoch_200.pt
 
