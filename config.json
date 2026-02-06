@@ -23,6 +23,7 @@
         "val_users": 15,
         "test_users": 15,
         "enrollment_sessions": 1,
+        "sampling_rate": 120,
         "random_seed": 42,
         "train_path": "data/training_data.pickle",
         "val_path": "data/validation_data.pickle",

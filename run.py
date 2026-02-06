@@ -50,7 +50,7 @@ Examples:
                        help='Path to model checkpoint')
     parser.add_argument('--set', type=str, default='all',
                        choices=['all', 'val', 'test'],
-                       help='Dataset to evaluate: all (default), val (validation only), or test (test only)')
+                       help='Dataset to evaluate: all (generates train/val/test embeddings, evaluates val+test), val (validation only), or test (test only)')
     
     args = parser.parse_args()
     

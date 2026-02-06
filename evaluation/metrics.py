@@ -162,3 +162,85 @@ def calculate_usability(genuine_scores, threshold):
     usability = accepted / len(genuine_scores)
     
     return usability
+
+def calculate_frwi(scores, threshold, periods, labels):
+    """
+    Calculate False Reject Within Interval (FRWI)
+    Time until genuine user is accepted (max time for false rejection)
+    
+    Args:
+        scores: Array of distance scores
+        threshold: Decision threshold
+        periods: Array of time periods for each sequence
+        labels: Array of labels (1 for genuine, 0 for impostor)
+    
+    Returns:
+        frwi: Maximum time (in minutes) a genuine user is rejected
+    """
+    # Convert scores to predictions (1 if accepted, 0 if rejected)
+    # Lower distance = accepted, so score <= threshold means accept
+    preds = [1 if score <= threshold else 0 for score in scores]
+    
+    values = []
+    time = 0
+    active = True
+    
+    for i, pred in enumerate(preds):
+        # Only consider genuine users (label == 1)
+        if labels[i] == 0:
+            continue
+        
+        # If accepted and we were tracking rejection time
+        if pred == 1 and active:
+            values.append(time)
+            time = 0
+            active = False
+        # If rejected
+        elif pred == 0:
+            time = time + periods[i]
+            if not active:
+                active = True
+    
+    # Return max time in minutes (0 if no rejections)
+    return max(values) / 60.0 if len(values) != 0 else 0
+
+def calculate_fawi(scores, threshold, periods, labels):
+    """
+    Calculate False Accept Within Interval (FAWI)
+    Time until impostor is rejected (max time for false acceptance)
+    
+    Args:
+        scores: Array of distance scores
+        threshold: Decision threshold
+        periods: Array of time periods for each sequence
+        labels: Array of labels (1 for genuine, 0 for impostor)
+    
+    Returns:
+        fawi: Maximum time (in minutes) an impostor is accepted
+    """
+    # Convert scores to predictions (1 if accepted, 0 if rejected)
+    # Lower distance = accepted, so score <= threshold means accept
+    preds = [1 if score <= threshold else 0 for score in scores]
+    
+    values = []
+    time = 0
+    active = True
+    
+    for i, pred in enumerate(preds):
+        # Only consider impostors (label == 0)
+        if labels[i] == 1:
+            continue
+        
+        # If rejected and we were tracking acceptance time
+        if pred == 0 and active:
+            values.append(time)
+            time = 0
+            active = False
+        # If accepted
+        elif pred == 1:
+            time = time + periods[i]
+            if not active:
+                active = True
+    
+    # Return max time in minutes (0 if no acceptances)
+    return max(values) / 60.0 if len(values) != 0 else 0

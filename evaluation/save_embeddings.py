@@ -15,7 +15,11 @@ import random
 import json
 from tqdm import tqdm
 from models.model import GazeFormer
-from evaluation.metrics import calculate_eer, calculate_auc, calculate_d_prime, calculate_rank_accuracy, calculate_tar_at_far
+from evaluation.metrics import (
+    calculate_eer, calculate_auc, calculate_d_prime, 
+    calculate_rank_accuracy, calculate_tar_at_far,
+    calculate_frwi, calculate_fawi
+)
 
 def set_seed(seed=42):
     """Set random seeds for reproducibility"""
@@ -108,13 +112,15 @@ def generate_embeddings_for_csv(model, data_dict, seq_len, device, enrollment_se
     
     return combined_df
 
-def calculate_metrics_from_csv(df, set_name="Test"):
+def calculate_metrics_from_csv(df, set_name="Test", seq_len=None, sampling_rate=None):
     """
     Calculate all metrics from CSV embeddings
     
     Args:
         df: DataFrame with columns [user_id, type, embed_dim0, ...]
         set_name: Name for display (Validation or Test)
+        seq_len: Sequence length (number of samples per sequence)
+        sampling_rate: Sampling rate in Hz (samples per second)
     """
     print(f"\n{'='*60}")
     print(f"Calculating Metrics for {set_name} Set")
@@ -144,6 +150,15 @@ def calculate_metrics_from_csv(df, set_name="Test"):
     impostor_scores = []
     test_emb_flat = {}
     
+    # Calculate sequence duration based on sampling rate
+    if seq_len is not None and sampling_rate is not None:
+        sequence_duration = seq_len / sampling_rate  # seconds
+    else:
+        raise ValueError("seq_len and sampling_rate must be provided for FRWI/FAWI calculation")
+    
+    # For FRWI/FAWI: calculate per user, then average
+    per_user_data = {}  # Store per-user scores for FRWI/FAWI
+    
     for user_id in tqdm(verify_df['user_id'].unique(), desc="Computing scores"):
         if user_id not in user_templates:
             continue
@@ -152,12 +167,22 @@ def calculate_metrics_from_csv(df, set_name="Test"):
         user_verify = verify_df[verify_df['user_id'] == user_id]
         test_emb_flat[user_id] = []
         
-        # Genuine scores (same user)
+        # Per-user arrays for FRWI/FAWI (genuine first, then impostors)
+        user_scores = []
+        user_labels = []
+        user_periods = []
+        
+        # Genuine scores (same user) - these come FIRST for continuous session
         for _, row in user_verify.iterrows():
             test_emb = row[embed_cols].values
             distance = np.linalg.norm(test_emb - user_template)
             genuine_scores.append(distance)
             test_emb_flat[user_id].append(test_emb)
+            
+            # For FRWI/FAWI: genuine scores first
+            user_scores.append(distance)
+            user_labels.append(1)  # genuine
+            user_periods.append(sequence_duration)
         
         # Impostor scores (different users) - use ALL verification sequences
         for impostor_id in user_templates:
@@ -169,12 +194,25 @@ def calculate_metrics_from_csv(df, set_name="Test"):
                     test_emb = row[embed_cols].values
                     distance = np.linalg.norm(test_emb - impostor_template)
                     impostor_scores.append(distance)
+                    
+                    # For FRWI/FAWI: impostor scores after genuine
+                    user_scores.append(distance)
+                    user_labels.append(0)  # impostor
+                    user_periods.append(sequence_duration)
+        
+        # Store per-user data for FRWI/FAWI calculation
+        per_user_data[user_id] = {
+            'scores': np.array(user_scores),
+            'labels': np.array(user_labels),
+            'periods': np.array(user_periods)
+        }
     
     genuine_scores = np.array(genuine_scores)
     impostor_scores = np.array(impostor_scores)
     
     print(f"\nGenuine scores: {len(genuine_scores)}")
     print(f"Impostor scores: {len(impostor_scores)}")
+    print(f"Users for FRWI/FAWI calculation: {len(per_user_data)}")
     
     # Calculate EER
     print("\nCalculating EER...")
@@ -184,6 +222,21 @@ def calculate_metrics_from_csv(df, set_name="Test"):
     
     # Calculate metrics at EER threshold
     tar_at_eer = 1 - frr_values[np.argmin(np.abs(far_values - frr_values))]
+    
+    # Calculate FRWI and FAWI at EER threshold (per user, then average)
+    print("Calculating FRWI and FAWI per user...")
+    frwi_values = []
+    fawi_values = []
+    
+    for user_id, data in per_user_data.items():
+        user_frwi = calculate_frwi(data['scores'], eer_threshold, data['periods'], data['labels'])
+        user_fawi = calculate_fawi(data['scores'], eer_threshold, data['periods'], data['labels'])
+        frwi_values.append(user_frwi)
+        fawi_values.append(user_fawi)
+    
+    # Average across all users
+    frwi = np.mean(frwi_values) if len(frwi_values) > 0 else 0
+    fawi = np.mean(fawi_values) if len(fawi_values) > 0 else 0
     
     # Calculate Rank-1 accuracy
     print("Calculating Rank-1 accuracy...")
@@ -216,9 +269,13 @@ def calculate_metrics_from_csv(df, set_name="Test"):
     print(f"\nDiscriminability:")
     print(f"  AUC (Area Under Curve):     {auc:.4f}")
     print(f"  D-prime:                    {d_prime:.4f}")
+    print(f"\nContinuous Authentication (per user, averaged):")
+    print(f"  FRWI (avg max time genuine rejected): {frwi:.2f} min")
+    print(f"  FAWI (avg max time impostor accepted): {fawi:.2f} min")
+    print(f"  Users evaluated: {len(frwi_values)}")
     print(f"\nTAR @ FAR:")
     for far_level, tar_val in tar_at_far.items():
-        print(f"  TAR @ FAR={far_level}%:          {tar_val*100:.2f}%")
+        print(f"  {far_level}:          {tar_val*100:.2f}%")
     print(f"\nScore Statistics:")
     print(f"  Genuine - Mean: {genuine_scores.mean():.4f}, Std: {genuine_scores.std():.4f}")
     print(f"  Impostor - Mean: {impostor_scores.mean():.4f}, Std: {impostor_scores.std():.4f}")
@@ -230,6 +287,8 @@ def calculate_metrics_from_csv(df, set_name="Test"):
         'Rank_1': rank_1_acc,
         'AUC': auc,
         'D_prime': d_prime,
+        'FRWI_minutes': frwi,
+        'FAWI_minutes': fawi,
         **tar_at_far
     }
 
@@ -268,8 +327,14 @@ def save_embeddings(model_path, eval_set='all'):
     base_dir = os.path.join(os.path.dirname(__file__), '..')
     
     # Load only requested datasets
+    train_data = None
     val_data = None
     test_data = None
+    
+    if eval_set == 'all':
+        with open(os.path.join(base_dir, data_config['train_path']), 'rb') as f:
+            train_data = pickle.load(f)
+        print(f"Training users: {len(train_data)}")
     
     if eval_set in ['all', 'val']:
         with open(os.path.join(base_dir, data_config['val_path']), 'rb') as f:
@@ -296,10 +361,29 @@ def save_embeddings(model_path, eval_set='all'):
     output_dir = os.path.join(base_dir, 'embeddings')
     os.makedirs(output_dir, exist_ok=True)
     
+    train_df = None
     val_metrics = None
     test_metrics = None
     val_df = None
     test_df = None
+    
+    # Process training set (generate embeddings only, no metrics)
+    if train_data is not None:
+        print("\n" + "="*60)
+        print("Processing Training Set (Embeddings Only)")
+        print("="*60)
+        train_df = generate_embeddings_for_csv(
+            model, train_data, seq_len, device, enrollment_sessions
+        )
+        
+        train_path = os.path.join(output_dir, 'training_embeddings.csv')
+        train_df.to_csv(train_path, index=False)
+        
+        print(f"\n✓ Saved training embeddings: {train_path}")
+        print(f"  Shape: {train_df.shape}")
+        print(f"  Enrollment: {len(train_df[train_df['type']=='enrollment'])}")
+        print(f"  Verification: {len(train_df[train_df['type']=='verification'])}")
+        print("\n  Note: Metrics not calculated for training set (only embeddings saved)")
     
     # Process validation set
     if val_data is not None:
@@ -318,7 +402,11 @@ def save_embeddings(model_path, eval_set='all'):
         print(f"  Enrollment: {len(val_df[val_df['type']=='enrollment'])}")
         print(f"  Verification: {len(val_df[val_df['type']=='verification'])}")
         
-        val_metrics = calculate_metrics_from_csv(val_df, "Validation")
+        val_metrics = calculate_metrics_from_csv(
+            val_df, "Validation", 
+            seq_len=model_config['seq_len'],
+            sampling_rate=data_config['sampling_rate']
+        )
     
     # Process test set
     if test_data is not None:
@@ -337,7 +425,11 @@ def save_embeddings(model_path, eval_set='all'):
         print(f"  Enrollment: {len(test_df[test_df['type']=='enrollment'])}")
         print(f"  Verification: {len(test_df[test_df['type']=='verification'])}")
         
-        test_metrics = calculate_metrics_from_csv(test_df, "Test")
+        test_metrics = calculate_metrics_from_csv(
+            test_df, "Test",
+            seq_len=model_config['seq_len'],
+            sampling_rate=data_config['sampling_rate']
+        )
     
     # Save metrics summary
     metrics_summary = {}
@@ -352,7 +444,11 @@ def save_embeddings(model_path, eval_set='all'):
         print("Calculating Combined Metrics (Validation + Test)")
         print("="*60)
         combined_df = pd.concat([val_df, test_df], ignore_index=True)
-        combined_metrics = calculate_metrics_from_csv(combined_df, "Combined")
+        combined_metrics = calculate_metrics_from_csv(
+            combined_df, "Combined",
+            seq_len=model_config['seq_len'],
+            sampling_rate=data_config['sampling_rate']
+        )
         metrics_summary['combined'] = combined_metrics
     
     if metrics_summary:
@@ -362,7 +458,19 @@ def save_embeddings(model_path, eval_set='all'):
         
         print(f"\n✓ Saved metrics summary: {metrics_path}")
     
-    print(f"\nAll files saved to: {output_dir}/")
+    print(f"\n{'='*60}")
+    print("Files Generated:")
+    print(f"{'='*60}")
+    if train_df is not None:
+        print(f"  - training_embeddings.csv (no metrics)")
+    if val_df is not None:
+        print(f"  - validation_embeddings.csv (with metrics)")
+    if test_df is not None:
+        print(f"  - test_embeddings.csv (with metrics)")
+    if metrics_summary:
+        print(f"  - metrics_summary.json")
+    print(f"\nLocation: {output_dir}/")
+    print(f"{'='*60}")
 
 def evaluate_from_existing_embeddings(eval_set='all'):
     """
@@ -373,6 +481,8 @@ def evaluate_from_existing_embeddings(eval_set='all'):
     """
     # Load configuration
     config = load_config()
+    model_config = config['model']
+    data_config = config['data']
     
     base_dir = os.path.join(os.path.dirname(__file__), '..')
     output_dir = os.path.join(base_dir, 'embeddings')
@@ -401,7 +511,11 @@ def evaluate_from_existing_embeddings(eval_set='all'):
             print(f"\nLoading validation embeddings from CSV...")
             val_df = pd.read_csv(val_path)
             print(f"✓ Loaded validation embeddings: {val_df.shape}")
-            val_metrics = calculate_metrics_from_csv(val_df, "Validation")
+            val_metrics = calculate_metrics_from_csv(
+                val_df, "Validation",
+                seq_len=model_config['seq_len'],
+                sampling_rate=data_config['sampling_rate']
+            )
     
     # Check test set
     if eval_set in ['all', 'test']:
@@ -414,7 +528,11 @@ def evaluate_from_existing_embeddings(eval_set='all'):
             print(f"\nLoading test embeddings from CSV...")
             test_df = pd.read_csv(test_path)
             print(f"✓ Loaded test embeddings: {test_df.shape}")
-            test_metrics = calculate_metrics_from_csv(test_df, "Test")
+            test_metrics = calculate_metrics_from_csv(
+                test_df, "Test",
+                seq_len=model_config['seq_len'],
+                sampling_rate=data_config['sampling_rate']
+            )
     
     # Save metrics summary
     metrics_summary = {}
@@ -429,7 +547,11 @@ def evaluate_from_existing_embeddings(eval_set='all'):
         print("Calculating Combined Metrics (Validation + Test)")
         print("="*60)
         combined_df = pd.concat([val_df, test_df], ignore_index=True)
-        combined_metrics = calculate_metrics_from_csv(combined_df, "Combined")
+        combined_metrics = calculate_metrics_from_csv(
+            combined_df, "Combined",
+            seq_len=model_config['seq_len'],
+            sampling_rate=data_config['sampling_rate']
+        )
         metrics_summary['combined'] = combined_metrics
     
     if metrics_summary:
@@ -454,7 +576,7 @@ if __name__ == '__main__':
                        help='Path to trained model checkpoint (optional if embeddings already exist)')
     parser.add_argument('--set', type=str, default='all',
                        choices=['all', 'val', 'test'],
-                       help='Dataset to evaluate: all (default), val (validation only), or test (test only)')
+                       help='Dataset to evaluate: all (generates train/val/test embeddings, evaluates val+test), val (validation only), or test (test only)')
     
     args = parser.parse_args()
     
